@@ -3,7 +3,7 @@ import {q,run,tx} from '../db.js';
 import {rp,esc,coba} from '../app.js';
 import {unduhExcel,bacaExcel,tanggalTag} from '../xlsx-kit.js';
 
-let bagian='inventori',kat='menu',sub='stok',edit=null;
+let bagian='inventori',kat='menu',sub='stok',edit=null,rsp=null;
 const angka=n=>Number(n||0).toLocaleString('id-ID');
 const tanggal=s=>s?new Date(String(s).replace(' ','T')).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'-';
 
@@ -16,6 +16,8 @@ const KAT={
  bahan:{nama:'Bahan Baku',jenis:'inventori-bahan',kode:'BAHAN',satuan:'kg'}
 };
 const SUB=[['stok','Daftar stok'],['opname','Stock opname'],['terima','Penerimaan'],['ajuan','Pengajuan']];
+const SUB_BAHAN=[...SUB,['resep','Resep menu'],['ramalan','Ramalan']];
+const subKat=k=>k==='bahan'?SUB_BAHAN:SUB;
 const MAKS=2147483647;
 
 function siapkan(){
@@ -36,6 +38,10 @@ function siapkan(){
   jumlah REAL NOT NULL CHECK(jumlah>0),satuan TEXT NOT NULL,alasan TEXT,
   status TEXT NOT NULL DEFAULT 'DIAJUKAN' CHECK(status IN('DIAJUKAN','DISETUJUI','DITOLAK','DIBATALKAN')),
   dibuat TEXT NOT NULL DEFAULT(datetime('now','localtime')),diputuskan TEXT,terkirim TEXT)`);
+ run(`CREATE TABLE IF NOT EXISTS inv_resep(
+  resep_id INTEGER PRIMARY KEY,menu_id INTEGER NOT NULL,bahan_id INTEGER NOT NULL,jumlah REAL NOT NULL CHECK(jumlah>0),UNIQUE(menu_id,bahan_id))`);
+ run(`CREATE TABLE IF NOT EXISTS inv_ramalan(
+  menu_id INTEGER PRIMARY KEY,porsi INTEGER NOT NULL CHECK(porsi>=0),diubah TEXT NOT NULL DEFAULT(datetime('now','localtime')))`);
  if(!q("SELECT 1 FROM pragma_table_info('inv_pengajuan') WHERE name='terkirim'").length)run('ALTER TABLE inv_pengajuan ADD COLUMN terkirim TEXT');
 }
 // Bentuk seragam: {id,nama,satuan,stok,stok_min,kategori?}. Menu: peringatan stok rendah di 10 atau kurang (seperti sebelumnya).
@@ -101,17 +107,66 @@ function tabAjuan(k,it){
  <form id="f-ajuan" class="manajemen-form"><label>Nama<input name="nama" list="dl-ajuan" maxlength="80" required autocomplete="off"></label><datalist id="dl-ajuan">${it.map(i=>`<option value="${esc(i.nama)}"></option>`).join('')}</datalist><label>Jumlah<input name="jumlah" type="number" min="${k==='menu'?1:0.001}" step="${k==='menu'?1:'any'}" inputmode="decimal" required></label><label>Satuan<input name="satuan" maxlength="20" value="${c.satuan}" required></label><label>Alasan<input name="alasan" maxlength="160" placeholder="Contoh: stok menipis menjelang akhir pekan"></label><button class="utama">Kirim pengajuan</button></form></section>
  <section class="owner-panel manajemen-riwayat"><div class="owner-panel-kepala"><div><h2>Daftar pengajuan</h2><p>Centang pengajuan yang perlu diketahui Owner, lalu kirim. Hanya yang berstatus Diajukan yang bisa dikirim.</p></div><button type="button" id="ajuan-kirim" class="utama">Kirim ke Owner (Excel)</button></div>${d.length?`<div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Kirim</th><th>Waktu</th><th>Item</th><th>Jumlah</th><th>Alasan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${d.map(x=>`<tr><td>${x.status==='DIAJUKAN'?`<input type="checkbox" data-kirim="${x.pengajuan_id}" ${x.terkirim?'':'checked'} aria-label="Kirim ke Owner" style="width:18px;height:18px;padding:0">`:'-'}</td><td>${tanggal(x.dibuat)}</td><td><b>${esc(x.nama)}</b></td><td>${angka(x.jumlah)} ${esc(x.satuan)}</td><td>${esc(x.alasan||'-')}</td><td>${badge(x.status)}${x.terkirim?`<small class="manajemen-waktu">Terkirim ke Owner ${tanggal(x.terkirim)}</small>`:''}${x.diputuskan?`<small class="manajemen-waktu">${tanggal(x.diputuskan)}</small>`:''}</td><td>${tombol(x)}</td></tr>`).join('')}</tbody></table></div>`:kosong('Belum ada pengajuan.')}</section>`;
 }
+// ===== Resep & ramalan: Bahan Baku -> Menu =====
+const resepRows=id=>q('SELECT r.resep_id,r.bahan_id,r.jumlah,i.nama,i.satuan,i.stok FROM inv_resep r JOIN inv_item i ON i.item_id=r.bahan_id WHERE r.menu_id=? ORDER BY i.nama',[id]);
+const cukupUntuk=r=>r.jumlah>0?Math.floor(Math.round(r.stok/r.jumlah*1e6)/1e6):Infinity;
+// Porsi maksimal yang bisa dibuat dari stok sekarang + bahan yang menjadi pembatas.
+const kapasitas=rows=>{if(!rows.length)return null;let min=Infinity,batas='';for(const r of rows){const n=cukupUntuk(r);if(n<min){min=n;batas=r.nama}}return{porsi:min,batas}};
+function hitungRamalan(){
+ const hari=Math.max(1,Math.floor(Number(q("SELECT nilai FROM pengaturan WHERE kunci='ramalan_hari'")[0]?.nilai)||7));
+ const jual=new Map(q(`SELECT d.menu_id id,SUM(d.qty) n FROM detail_transaksi d JOIN transaksi t ON t.transaksi_id=d.transaksi_id WHERE t.status='LUNAS' AND date(t.waktu_transaksi)>=date('now','localtime','-27 days') GROUP BY d.menu_id`).map(x=>[x.id,x.n]));
+ const awal=q(`SELECT CAST(julianday(date('now','localtime'))-julianday(MIN(date(waktu_transaksi))) AS INTEGER)+1 h FROM transaksi WHERE status='LUNAS' AND date(waktu_transaksi)>=date('now','localtime','-27 days')`)[0]?.h;
+ const hariData=Math.min(28,Math.max(1,awal||1));
+ const manual=new Map(q('SELECT menu_id id,porsi FROM inv_ramalan').map(x=>[x.id,x.porsi]));
+ const resep=q('SELECT menu_id,bahan_id,jumlah FROM inv_resep'),ada=new Set(resep.map(r=>r.menu_id));
+ const menus=q('SELECT menu_id id,nama_menu nama FROM menu ORDER BY nama_menu').map(m=>{
+  const avg=(jual.get(m.id)||0)/hariData,otomatis=Math.ceil(Math.round(avg*hari*1000)/1000),man=manual.has(m.id)?manual.get(m.id):null;
+  return{...m,avg,otomatis,manual:man,pakai:man??otomatis,ada:ada.has(m.id)}});
+ const pakai=new Map(menus.map(m=>[m.id,m.pakai])),butuh=new Map();
+ for(const r of resep){const p=pakai.get(r.menu_id)||0;if(p>0)butuh.set(r.bahan_id,bulat((butuh.get(r.bahan_id)||0)+p*r.jumlah))}
+ const bahan=items('bahan').filter(b=>butuh.has(b.id)).map(b=>{const bt=butuh.get(b.id);return{...b,butuh:bt,kurang:Math.max(0,bulat(bt-b.stok))}});
+ return{hari,hariData,menus,bahan,tanpa:menus.filter(m=>m.pakai>0&&!m.ada).map(m=>m.nama)};
+}
+const tombolKecil='style="padding:6px 10px;font-size:.78rem"';
+function tabelButuh(rows,porsi){
+ return `<div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Bahan</th><th>Dibutuhkan</th><th>Stok</th><th>Status</th></tr></thead><tbody>${rows.map(r=>{const b=bulat(r.jumlah*porsi),kurang=b>r.stok;return `<tr><td><b>${esc(r.nama)}</b></td><td>${angka(b)} ${esc(r.satuan)}</td><td>${angka(r.stok)} ${esc(r.satuan)}</td><td><span class="manajemen-status ${kurang?'rendah':'aman'}">${kurang?`Kurang ${angka(bulat(b-r.stok))}`:'Cukup'}</span></td></tr>`}).join('')}</tbody></table></div>`;
+}
+function tabResep(it){
+ const menus=q('SELECT menu_id id,nama_menu nama,stok FROM menu ORDER BY nama_menu');
+ const baris=menus.map(m=>{const r=resepRows(m.id),k=kapasitas(r);return `<tr><td><b>${esc(m.nama)}</b></td><td>${r.length||'-'}</td><td>${k?`<b>${angka(k.porsi)}</b> porsi`:'Belum ada resep'}</td><td>${k?esc(k.batas):'-'}</td><td>${angka(m.stok)}</td><td><button type="button" data-atur="${m.id}" ${tombolKecil}>${r.length?'Atur resep':'Buat resep'}</button></td></tr>`}).join('');
+ const pm=menus.find(m=>m.id===rsp);let panel='';
+ if(pm){
+  const r=resepRows(pm.id),k=kapasitas(r);
+  panel=`<section class="owner-panel"><div class="owner-panel-kepala"><div><h2>Resep ${esc(pm.nama)}</h2><p>Bahan baku untuk 1 porsi. ${k?`Dengan stok sekarang bisa dibuat <b>${angka(k.porsi)}</b> porsi (dibatasi ${esc(k.batas)}).`:'Belum ada bahan di resep ini.'}</p></div><button type="button" id="resep-tutup">Tutup</button></div>
+  ${r.length?`<div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Bahan</th><th>Per porsi</th><th>Stok</th><th>Cukup untuk</th><th>Aksi</th></tr></thead><tbody>${r.map(x=>`<tr><td><b>${esc(x.nama)}</b></td><td>${angka(x.jumlah)} ${esc(x.satuan)}</td><td>${angka(x.stok)} ${esc(x.satuan)}</td><td>${angka(cukupUntuk(x))} porsi</td><td><button type="button" data-rhapus="${x.resep_id}" ${tombolKecil}>Hapus</button></td></tr>`).join('')}</tbody></table></div>`:''}
+  ${it.length?`<form id="f-resep" class="manajemen-form" style="margin-top:14px"><label>Bahan baku<select name="pilih" required>${opsi(it)}</select></label><label>Jumlah per 1 porsi<input name="jumlah" type="number" min="0.001" step="any" inputmode="decimal" required></label><button class="utama">Simpan bahan ke resep</button></form>`:kosong('Belum ada bahan baku.','Tambahkan dulu di tab Daftar stok.')}
+  ${r.length?`<div class="manajemen-form" style="margin-top:14px"><label>Alat hitung: mau buat berapa porsi?<input id="hit-porsi" type="number" min="0" step="1" inputmode="numeric" placeholder="Contoh: 40"></label><div id="hit-hasil"></div></div>`:''}</section>`;
+ }
+ return `${panel}<section class="owner-panel"><div class="owner-panel-kepala"><div><h2>Resep menu</h2><p>Hubungkan bahan baku ke menu untuk menghitung berapa porsi yang bisa dibuat dari stok sekarang.</p></div><span class="owner-tag">${menus.length} menu</span></div><div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Menu</th><th>Jumlah bahan</th><th>Bisa dibuat</th><th>Bahan pembatas</th><th>Stok menu</th><th>Aksi</th></tr></thead><tbody>${baris||'<tr><td colspan="6">Belum ada menu.</td></tr>'}</tbody></table></div></section>`;
+}
+function tabRamalan(){
+ const h=hitungRamalan(),kurang=h.bahan.filter(b=>b.kurang>0);
+ const hasil=h.bahan.length
+  ?`<div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Bahan</th><th>Dibutuhkan</th><th>Stok</th><th>Selisih</th><th>Status</th></tr></thead><tbody>${h.bahan.map(b=>`<tr><td><b>${esc(b.nama)}</b></td><td>${angka(b.butuh)} ${esc(b.satuan)}</td><td>${angka(b.stok)} ${esc(b.satuan)}</td><td>${b.kurang?'-'+angka(b.kurang):'+'+angka(bulat(b.stok-b.butuh))} ${esc(b.satuan)}</td><td><span class="manajemen-status ${b.kurang?'rendah':'aman'}">${b.kurang?'Kurang':'Cukup'}</span></td></tr>`).join('')}</tbody></table></div>`
+  :kosong('Belum ada kebutuhan bahan.','Buat resep di tab Resep menu dan isi ramalan di atas.');
+ return `<section class="owner-panel"><h2>Ramalan penjualan</h2><p class="manajemen-desc">Ramalan otomatis = rata-rata penjualan harian (data maksimal 28 hari terakhir, saat ini ${h.hariData} hari) dikali jumlah hari. Isi kolom manual untuk menggantinya, kosongkan untuk kembali memakai otomatis.</p>
+ <form id="f-ramalan" class="manajemen-form"><label>Ramalan untuk berapa hari<input name="hari" type="number" min="1" max="366" step="1" value="${h.hari}" required style="max-width:160px"></label>
+ <div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Menu</th><th>Rata-rata/hari</th><th>Otomatis</th><th>Manual (porsi)</th><th>Dipakai</th></tr></thead><tbody>${h.menus.map(m=>`<tr><td><b>${esc(m.nama)}</b>${m.ada?'':' <small class="manajemen-waktu">belum ada resep</small>'}</td><td>${angka(Math.round(m.avg*10)/10)}</td><td>${angka(m.otomatis)}</td><td><input name="m_${m.id}" type="number" min="0" step="1" inputmode="numeric" value="${m.manual??''}" style="width:110px;padding:6px 8px" placeholder="otomatis"></td><td><b>${angka(m.pakai)}</b> porsi</td></tr>`).join('')||'<tr><td colspan="5">Belum ada menu.</td></tr>'}</tbody></table></div>
+ <button class="utama">Simpan ramalan</button></form></section>
+ <section class="owner-panel manajemen-riwayat"><div class="owner-panel-kepala"><div><h2>Kebutuhan bahan baku</h2><p>Untuk ramalan ${h.hari} hari ke depan, dibanding stok sekarang</p></div>${kurang.length?`<button type="button" id="ajuan-ramalan" class="utama">Ajukan yang kurang (${kurang.length})</button>`:''}</div>${hasil}</section>
+ ${h.tanpa.length?`<div class="owner-catatan"><b>Resep belum lengkap</b><p>Menu berikut punya ramalan tetapi belum punya resep, jadi kebutuhan bahannya belum ikut terhitung: ${h.tanpa.map(esc).join(', ')}.</p></div>`:''}`;
+}
 function inventori(){
  siapkan();
  const c=KAT[kat],it=items(kat),rendah=it.filter(i=>i.stok<=i.stok_min).length;
  const tunggu=q("SELECT COUNT(*) n FROM inv_pengajuan WHERE jenis=? AND status='DIAJUKAN'",[c.kode])[0].n;
  const total=kat==='menu'?`Total stok ${angka(it.reduce((a,m)=>a+Number(m.stok||0),0))}`:'Item terdaftar';
- const isi=sub==='stok'?tabStok(kat,it):sub==='opname'||sub==='terima'?tabStokForm(kat,it,sub):tabAjuan(kat,it);
+ const isi=sub==='stok'?tabStok(kat,it):sub==='opname'||sub==='terima'?tabStokForm(kat,it,sub):sub==='resep'&&kat==='bahan'?tabResep(it):sub==='ramalan'&&kat==='bahan'?tabRamalan():tabAjuan(kat,it);
  return `${kepala('Inventori','Pantau persediaan Menu, Barang, dan Bahan Baku. Catat stock opname, penerimaan, dan pengajuan.')}
  ${pilih(Object.entries(KAT).map(([v,x])=>[v,x.nama]),kat,'data-kat')}
  <div class="owner-metrik"><article class="owner-metrik-kartu"><span>Jumlah ${c.nama.toLowerCase()}</span><strong>${angka(it.length)}</strong><small>${total}</small></article><article class="owner-metrik-kartu"><span>Stok rendah</span><strong>${angka(rendah)}</strong><small>${kat==='menu'?'Stok 10 atau kurang':'Stok di bawah atau sama dengan minimum'}</small></article><article class="owner-metrik-kartu"><span>Pengajuan menunggu</span><strong>${angka(tunggu)}</strong><small>Berstatus Diajukan</small></article></div>
  <section class="owner-panel"><div class="owner-panel-kepala"><div><h2>${c.nama}</h2><p>Impor dan ekspor data ${c.nama.toLowerCase()} dalam Excel (.xlsx)</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="inv-ekspor">Ekspor Excel</button><button type="button" id="inv-impor" class="utama">Impor Excel</button><input type="file" id="inv-file" accept=".xlsx" hidden></div></div>
- ${pilih(SUB,sub,'data-sub')}</section>
+ ${pilih(subKat(kat),sub,'data-sub')}</section>
  ${isi}
  <div class="owner-catatan"><b>Catatan</b><p>${kat==='menu'?'Perubahan stok menu langsung memengaruhi stok yang tersedia di Kasir. ':''}Setiap perubahan stok dicatat pada riwayat. Impor Excel memakai sheet "stok" dari file hasil ekspor; kolom dan nama sheet jangan diubah.</p></div>`;
 }
@@ -125,11 +180,17 @@ async function ekspor(k){
  const barisLog=aksi=>logs(k,aksi,100000).map(x=>({waktu:x.dibuat,item:x.nama,jumlah:x.jumlah,stok_sebelum:x.stok_sebelum,stok_sesudah:x.stok_sesudah,catatan:x.catatan||''}));
  const kolAjuan=['waktu','item','jumlah','satuan','alasan','status','diputuskan'];
  const barisAjuan=ajuanList(k,100000).map(x=>({waktu:x.dibuat,item:x.nama,jumlah:x.jumlah,satuan:x.satuan,alasan:x.alasan||'',status:x.status,diputuskan:x.diputuskan||''}));
- await unduhExcel(`inventori-${k}-${tanggalTag()}.xlsx`,KAT[k].jenis,{
+ const tabel={
   stok:{kolom:kolStok,baris:barisStok},
   opname:{kolom:kolLog,baris:barisLog('OPNAME')},
   penerimaan:{kolom:kolLog,baris:barisLog('TERIMA')},
-  pengajuan:{kolom:kolAjuan,baris:barisAjuan}});
+  pengajuan:{kolom:kolAjuan,baris:barisAjuan}};
+ if(k==='bahan'){
+  const h=hitungRamalan();
+  tabel.resep={kolom:['menu','bahan','jumlah_per_porsi','satuan'],baris:q('SELECT m.nama_menu menu,i.nama bahan,r.jumlah jumlah_per_porsi,i.satuan satuan FROM inv_resep r JOIN menu m ON m.menu_id=r.menu_id JOIN inv_item i ON i.item_id=r.bahan_id ORDER BY m.nama_menu,i.nama')};
+  tabel.ramalan={kolom:['menu','hari','otomatis','manual','dipakai'],baris:h.menus.map(m=>({menu:m.nama,hari:h.hari,otomatis:m.otomatis,manual:m.manual??'',dipakai:m.pakai}))};
+ }
+ await unduhExcel(`inventori-${k}-${tanggalTag()}.xlsx`,KAT[k].jenis,tabel);
 }
 // Sheet "stok" menjadi acuan. Menu: nama harus cocok dengan master, stok disetel lewat opname. Barang/Bahan Baku: nama baru ditambahkan,
 // nama yang sudah ada diperbarui (satuan, minimum, stok lewat opname). Semua baris diperiksa dulu; satu baris salah membatalkan seluruh impor.
@@ -177,8 +238,8 @@ async function impor(k,file){
 
 function pasang(el,render){
  const k=kat;
- el.querySelectorAll('[data-kat]').forEach(b=>b.onclick=()=>{kat=b.dataset.kat;sub='stok';edit=null;render()});
- el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;edit=null;render()});
+ el.querySelectorAll('[data-kat]').forEach(b=>b.onclick=()=>{kat=b.dataset.kat;sub='stok';edit=null;rsp=null;render()});
+ el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{sub=b.dataset.sub;edit=null;rsp=null;render()});
  const bEks=el.querySelector('#inv-ekspor');if(bEks)bEks.onclick=()=>coba(()=>ekspor(k));
  const bImp=el.querySelector('#inv-impor'),file=el.querySelector('#inv-file');
  if(bImp&&file){bImp.onclick=()=>file.click();file.onchange=()=>coba(async()=>{try{const f=file.files[0];if(!f)return;await impor(k,f);render()}finally{file.value=''}})}
@@ -202,8 +263,36 @@ function pasang(el,render){
   if(items(k).some(x=>x.id!==id&&x.nama.trim().toLowerCase()===nama.toLowerCase()))return alert(`"${nama}" sudah dipakai item lain.`);
   coba(async()=>{await tx(()=>{run('UPDATE inv_item SET nama=?,satuan=?,stok_min=? WHERE item_id=?',[nama,satuan,min,id]);if(nama!==item.nama)run('UPDATE inv_log SET nama=? WHERE jenis=? AND item_id=?',[nama,KAT[k].kode,id])});edit=null;render()})};
  el.querySelectorAll('[data-hapus]').forEach(b=>b.onclick=()=>{const id=+b.dataset.hapus,item=items(k).find(x=>x.id===id);if(!item)return;
-  if(!confirm(`Hapus "${item.nama}" dari daftar ${KAT[k].nama.toLowerCase()}?\n\nStok saat ini: ${angka(item.stok)} ${item.satuan}. Riwayat opname dan penerimaan tetap tersimpan.`))return;
-  coba(async()=>{await tx(()=>run('DELETE FROM inv_item WHERE item_id=?',[id]));if(edit===id)edit=null;render()})});
+  if(!confirm(`Hapus "${item.nama}" dari daftar ${KAT[k].nama.toLowerCase()}?\n\nStok saat ini: ${angka(item.stok)} ${item.satuan}. Riwayat opname dan penerimaan tetap tersimpan.${k==='bahan'&&q('SELECT 1 FROM inv_resep WHERE bahan_id=?',[id]).length?'\nBahan ini juga akan dihapus dari resep menu.':''}`))return;
+  coba(async()=>{await tx(()=>{if(k==='bahan')run('DELETE FROM inv_resep WHERE bahan_id=?',[id]);run('DELETE FROM inv_item WHERE item_id=?',[id])});if(edit===id)edit=null;render()})});
+  el.querySelectorAll('[data-atur]').forEach(b=>b.onclick=()=>{rsp=+b.dataset.atur;render()});  
+ const tutup=el.querySelector('#resep-tutup');if(tutup)tutup.onclick=()=>{rsp=null;render()};
+ const fResep=el.querySelector('#f-resep');if(fResep)fResep.onsubmit=e=>{e.preventDefault();const f=e.currentTarget,bahan=items('bahan').find(x=>x.id===+f.pilih.value),jml=hitung('bahan',f.jumlah.value);
+  if(!rsp||!q('SELECT 1 FROM menu WHERE menu_id=?',[rsp]).length)return alert('Menu tidak ditemukan.');
+  if(!bahan)return alert('Bahan baku tidak ditemukan.');
+  if(jml===null||jml<=0||jml>MAKS)return alert('Jumlah per porsi tidak valid.');
+  const m=rsp;coba(async()=>{await tx(()=>run('INSERT INTO inv_resep(menu_id,bahan_id,jumlah) VALUES(?,?,?) ON CONFLICT(menu_id,bahan_id) DO UPDATE SET jumlah=excluded.jumlah',[m,bahan.id,jml]));render()})};
+ el.querySelectorAll('[data-rhapus]').forEach(b=>b.onclick=()=>{const id=+b.dataset.rhapus;coba(async()=>{await tx(()=>run('DELETE FROM inv_resep WHERE resep_id=?',[id]));render()})});
+ const hit=el.querySelector('#hit-porsi'),hitHasil=el.querySelector('#hit-hasil');
+ if(hit&&hitHasil)hit.oninput=()=>{const n=Math.floor(Number(String(hit.value).replace(',','.')));const r=rsp?resepRows(rsp):[];
+  if(!r.length||!Number.isFinite(n)||n<=0){hitHasil.innerHTML='';return}
+  hitHasil.innerHTML=tabelButuh(r,n)};
+ const fRam=el.querySelector('#f-ramalan');if(fRam)fRam.onsubmit=e=>{e.preventDefault();const f=e.currentTarget,hari=Math.floor(Number(f.hari.value));
+  if(!Number.isFinite(hari)||hari<1||hari>366)return alert('Jumlah hari harus antara 1 dan 366.');
+  const baris=[];for(const m of q('SELECT menu_id id FROM menu')){const v=String(f['m_'+m.id]?.value??'').trim().replace(',','.');
+   if(v==='')baris.push([m.id,null]);else{const n=Number(v);if(!Number.isInteger(n)||n<0||n>MAKS)return alert('Ramalan manual harus bilangan bulat 0 atau lebih.');baris.push([m.id,n])}}
+  coba(async()=>{await tx(()=>{run("INSERT OR REPLACE INTO pengaturan(kunci,nilai) VALUES('ramalan_hari',?)",[String(hari)]);
+   for(const [id,n] of baris){if(n===null)run('DELETE FROM inv_ramalan WHERE menu_id=?',[id]);else run("INSERT OR REPLACE INTO inv_ramalan(menu_id,porsi,diubah) VALUES(?,?,datetime('now','localtime'))",[id,n])}});render()})};
+ const ajRam=el.querySelector('#ajuan-ramalan');if(ajRam)ajRam.onclick=()=>coba(async()=>{
+  const h=hitungRamalan(),kurang=h.bahan.filter(b=>b.kurang>0);
+  if(!kurang.length)return alert('Tidak ada bahan yang kurang.');
+  const buka=new Set(ajuanList('bahan',100000).filter(x=>x.status==='DIAJUKAN').map(x=>x.nama.trim().toLowerCase()));
+  const baru=kurang.filter(b=>!buka.has(b.nama.trim().toLowerCase())),lewat=kurang.length-baru.length;
+  if(!baru.length)return alert('Semua bahan yang kurang sudah punya pengajuan berstatus Diajukan.');
+  if(!confirm(`Buat ${baru.length} pengajuan bahan baku untuk kekurangan ramalan ${h.hari} hari?${lewat?`\n(${lewat} bahan dilewati karena sudah punya pengajuan Diajukan.)`:''}`))return;
+  await tx(()=>baru.forEach(b=>run('INSERT INTO inv_pengajuan(jenis,nama,jumlah,satuan,alasan) VALUES(?,?,?,?,?)',['BAHAN',b.nama,b.kurang,b.satuan,`Ramalan ${h.hari} hari`])));
+  sub='ajuan';render();
+ });
  const ajuan=el.querySelector('#f-ajuan');if(ajuan)ajuan.onsubmit=e=>{e.preventDefault();const f=e.currentTarget,nama=f.nama.value.trim(),jml=hitung(k,f.jumlah.value),ada=items(k).find(x=>x.nama.trim().toLowerCase()===nama.toLowerCase()),satuan=f.satuan.value.trim()||ada?.satuan||KAT[k].satuan;
   if(!nama)return alert('Nama item wajib diisi.');
   if(jml===null||jml<=0||jml>MAKS)return alert('Jumlah pengajuan tidak valid.');
