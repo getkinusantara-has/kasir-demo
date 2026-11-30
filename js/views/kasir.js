@@ -1,5 +1,5 @@
 import {q} from '../db.js';import {checkout} from '../logic.js';import {cetak} from '../printer.js';import {infoMeja,datangBooking} from '../booking.js';import {rp,esc,coba} from '../app.js';
-const k=new Map();let fokus=0,kat='Semua',skrol=0,meja='',metode='Tunai',uang='',hasil=null;
+const k=new Map();let fokus=0,kat='Semua',skrol=0,skrolPanel=0,meja='',metode='Tunai',uang='',hasil=null;
 export default function view(el){
  if(hasil){
   el.innerHTML=`<div class="nota"><h2>Pembayaran berhasil</h2><div>Total ${rp(hasil.total)}</div>${hasil.dp?`<div>DP booking −${rp(hasil.dp)}</div>`:''}<div>Diterima ${rp(hasil.uang)}</div><div class="kembali">Kembalian ${rp(hasil.kembalian)}</div><button class="utama" id="cetak">Cetak struk</button><button id="baru">Pesanan baru</button></div>`;
@@ -45,6 +45,7 @@ export default function view(el){
  const stokOf=id=>menu.find(m=>m.menu_id===id).stok;
  $('#metode').value=metode;
  const kt=$('.kat');kt.scrollLeft=skrol;kt.onscroll=()=>{skrol=kt.scrollLeft};
+ const pn=$('#panel');pn.scrollTop=skrolPanel;pn.onscroll=()=>{skrolPanel=pn.scrollTop};
  el.querySelectorAll('[data-kat]').forEach(b=>b.onclick=()=>{kat=b.dataset.kat;view(el)});
  if($('#bar'))$('#bar').onclick=()=>$('#panel').scrollIntoView({behavior:'smooth'});
  $('#metode').onchange=e=>{metode=e.target.value;view(el)};
@@ -69,6 +70,6 @@ export default function view(el){
   coba(async()=>{
    const id=await checkout(k,+meja||null,metode,+uang);
    const r=q('SELECT total_harga t,uang_diterima u,kembalian x,dp_dipakai d FROM transaksi WHERE transaksi_id=?',[id])[0];
-   hasil={id,total:r.t,uang:r.u,kembalian:r.x,dp:r.d};k.clear();meja=uang='';view(el)
+   hasil={id,total:r.t,uang:r.u,kembalian:r.x,dp:r.d};k.clear();meja=uang='';skrolPanel=0;view(el)
   }).finally(hitung)};
  hitung()}
