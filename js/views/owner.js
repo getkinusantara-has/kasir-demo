@@ -2,6 +2,7 @@ import {q} from '../db.js';
 import {rp,esc} from '../app.js';
 import dataCenter from '../data-center.js';
 import pengguna from './pengguna.js';
+import penjualan from './penjualan.js';
 
 let bagian='strategi';
 
@@ -56,15 +57,17 @@ export default function view(el){
   el.innerHTML=`<section class="owner-wrap">
    <div class="owner-nav" role="tablist" aria-label="Menu Owner">
     <button type="button" role="tab" aria-selected="${bagian==='strategi'}" class="${bagian==='strategi'?'on':''}" data-bagian="strategi"><span>01</span>Strategi Bisnis</button>
-    <button type="button" role="tab" aria-selected="${bagian==='pengelolaan'}" class="${bagian==='pengelolaan'?'on':''}" data-bagian="pengelolaan"><span>02</span>Pengelolaan Usaha</button>
-   <button type="button" role="tab" aria-selected="${bagian==='pusatdata'}" class="${bagian==='pusatdata'?'on':''}" data-bagian="pusatdata"><span>03</span>Pusat Data</button>
-   <button type="button" role="tab" aria-selected="${bagian==='pengguna'}" class="${bagian==='pengguna'?'on':''}" data-bagian="pengguna"><span>04</span>Pengguna</button>
+    <button type="button" role="tab" aria-selected="${bagian==='penjualan'}" class="${bagian==='penjualan'?'on':''}" data-bagian="penjualan"><span>02</span>Penjualan</button>
+    <button type="button" role="tab" aria-selected="${bagian==='pengelolaan'}" class="${bagian==='pengelolaan'?'on':''}" data-bagian="pengelolaan"><span>03</span>Pengelolaan Usaha</button>
+   <button type="button" role="tab" aria-selected="${bagian==='pusatdata'}" class="${bagian==='pusatdata'?'on':''}" data-bagian="pusatdata"><span>04</span>Pusat Data</button>
+   <button type="button" role="tab" aria-selected="${bagian==='pengguna'}" class="${bagian==='pengguna'?'on':''}" data-bagian="pengguna"><span>05</span>Pengguna</button>
    </div>
    <div class="owner-konten" id="owner-konten">${bagian==='strategi'?strategi():bagian==='pengelolaan'?pengelolaan():''}</div>
   </section>`;
   el.querySelectorAll('[data-bagian]').forEach(b=>b.onclick=()=>{bagian=b.dataset.bagian;render()});
   if(bagian==='pusatdata')dataCenter(el.querySelector('#owner-konten'));
   if(bagian==='pengguna')pengguna(el.querySelector('#owner-konten'));
+  if(bagian==='penjualan')penjualan(el.querySelector('#owner-konten'));
  };
  render();
 }
