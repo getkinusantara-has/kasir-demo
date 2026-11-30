@@ -338,3 +338,9 @@ body:not(.kasir):not(.awal) .owner-wrap{max-width:1120px;margin:22px auto 50px;d
 .owner-subgrid>.owner-panel{margin-top:0}
 #jenis{margin:8px 0 18px;gap:10px}#jenis select{min-height:44px}
 @media(max-width:800px){.owner-metrik.empat{grid-template-columns:1fr 1fr}.owner-metrik.empat .owner-metrik-kartu:last-child{grid-column:auto}}
+
+/* v26-t5: kartu pesanan Kasir punya scroll sendiri, terpisah dari daftar menu (desktop/tablet lebar) */
+@media(min-width:901px){
+ .tiga>#panel{position:sticky;top:calc(var(--hdr,84px) + 12px);max-height:calc(100vh - var(--hdr,84px) - 24px);max-height:calc(100dvh - var(--hdr,84px) - 24px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+ #panel #bayar{position:sticky;bottom:0;z-index:1}
+}
