@@ -12,7 +12,7 @@ V26 dibangun dari proyek V25. Aplikasi tetap memakai database lokal SQLite (sql.
 - Impor master Owner di halaman Menu (Kasir) dan halaman Management. Harga/kategori/status menu mengikuti Owner; stok lokal tidak ditimpa.
 - Ekspor tabel CSV agar dapat dibuka dan diedit dengan Microsoft Excel atau aplikasi spreadsheet lain.
 - Riwayat impor lokal pada perangkat Owner.
-- Service worker cache version dinaikkan ke kasir-v26-t3.
+- Service worker cache version dinaikkan ke kasir-v26-t4.
 
 ## Alur kerja manual
 
@@ -65,3 +65,8 @@ Jangan menghapus data browser sebelum membuat backup `.sqlite` dari halaman Lapo
 ### Pembaruan t3
 - Meja: form "Ubah jenis meja" untuk meja yang sudah ada.
 - Owner → Penjualan (tab baru): total penjualan harian, mingguan, bulanan dengan ringkasan, perbandingan periode sebelumnya, tabel per jam/hari, metode pembayaran, menu terjual, dan daftar transaksi harian.
+
+### Pembaruan t4
+- Refresh halaman tidak lagi mengembalikan ke layar awal: peran aktif (Kasir, Manajemen, Owner) dipulihkan. Kasir juga tetap di sub-halamannya (Meja, Booking, dst).
+- Sesi disimpan di `sessionStorage` (hanya nama/ID/peran, tanpa PIN). Menutup tab atau aplikasi menghapus sesi sehingga PIN diminta lagi.
+- Owner/Manajemen tidak dipulihkan bila sudah lewat 10 menit tanpa aktivitas, akunnya dinonaktifkan, atau tidak lagi berhak. Tombol KUNCI dan pindah peran menghapus sesi tersimpan.
