@@ -1,5 +1,6 @@
 import {init} from './db.js';
 import {mintaAkses} from './lock.js';
+import {penggunaBoleh} from './auth.js';
 export const rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
 export const esc=s=>String(s??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
 export const coba=async fn=>{try{await fn()}catch(e){alert(e.message)}};
@@ -19,8 +20,13 @@ hr();setInterval(hr,1000);
 let peran=null,sesi=null,aktifTerakhir=Date.now();
 export const sesiSaatIni=()=>sesi;
 const tampilSesi=()=>{const e=$('#menu-sesi');if(e)e.textContent=sesi?`Masuk: ${sesi.nama} (${sesi.jabatan})`:''};
-['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{aktifTerakhir=Date.now()},{passive:true}));
-setInterval(()=>{if(sesi&&Date.now()-aktifTerakhir>10*60*1000)pilihPeran()},15000);
+// Sesi disimpan di sessionStorage: bertahan saat refresh, hilang saat tab/aplikasi ditutup.
+const KSESI='kasir_sesi_v26',BATAS=10*60*1000;
+let simpanTerakhir=0;
+const simpan=()=>{simpanTerakhir=Date.now();try{if(peran)sessionStorage.setItem(KSESI,JSON.stringify({peran,sesi,aktif:aktifTerakhir}));else sessionStorage.removeItem(KSESI)}catch{}};
+const bacaSesi=()=>{try{return JSON.parse(sessionStorage.getItem(KSESI))}catch{return null}};
+['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{aktifTerakhir=Date.now();if(peran&&aktifTerakhir-simpanTerakhir>5000)simpan()},{passive:true}));
+setInterval(()=>{if(sesi&&Date.now()-aktifTerakhir>BATAS)pilihPeran()},15000);
 
 const panduan={
  kasir:[
@@ -66,20 +72,33 @@ function toggleMenu(){
  panel.hidden=!panel.hidden;toggle.setAttribute('aria-expanded',String(!panel.hidden));
 }
 function pilihPeran(){
- peran=null;sesi=null;tampilSesi();setMode(null);tutupMenu();
+ peran=null;sesi=null;simpan();tampilSesi();setMode(null);tutupMenu();
  history.replaceState(null,'',location.pathname+location.search);
  $('main').innerHTML=kartuPanduanAwal()+'<section class="landing landing-pilih"><p>Pilih peran melalui menu untuk mulai menggunakan aplikasi.</p></section>';
 }
 async function masuk(p){
  tutupMenu();
+ let u=null;
  if(p!=='kasir'){
-  let u;try{u=await mintaAkses(p)}catch(e){alert(e.message);return}
+  try{u=await mintaAkses(p)}catch(e){alert(e.message);return}
   if(!u)return;
-  sesi=u;
- }else sesi=null;
- aktifTerakhir=Date.now();
- peran=p;setMode(p);tampilSesi();
- if(p==='kasir'){history.replaceState(null,'','#kasir');coba(buka);return;}
+ }
+ tampilPeran(p,u,false);
+}
+// Pulihkan peran terakhir setelah refresh. Owner/Manajemen hanya dipulihkan bila belum lewat 10 menit tanpa aktivitas
+// dan akunnya masih aktif serta berhak; selain itu kembali ke layar awal.
+function pulihSesi(){
+ const t=bacaSesi();if(!t||!['kasir','manajemen','owner'].includes(t.peran))return false;
+ if(t.peran==='kasir'){tampilPeran('kasir',null,true);return true}
+ if(!t.sesi||Date.now()-(t.aktif||0)>BATAS)return false;
+ let u;try{u=penggunaBoleh(t.peran).find(x=>x.pengguna_id===t.sesi.id)}catch{return false}
+ if(!u)return false;
+ tampilPeran(t.peran,{id:u.pengguna_id,nama:u.nama,jabatan:u.jabatan},true);return true;
+}
+async function tampilPeran(p,u,pulih){
+ sesi=u;aktifTerakhir=Date.now();
+ peran=p;setMode(p);tampilSesi();simpan();
+ if(p==='kasir'){if(!pulih)history.replaceState(null,'','#kasir');coba(buka);return;}
  history.replaceState(null,'',location.pathname+location.search);
  if(p==='owner'){
   try{const m=await import('./views/owner.js');m.default($('main'));}
@@ -108,7 +127,7 @@ addEventListener('hashchange',()=>{if(peran==='kasir')coba(buka)});
  try{
   const jeda=new Promise(r=>setTimeout(r,600));
   await init();navigator.storage?.persist?.();
-  await jeda;pilihPeran();sp?.classList.add('off');
+  await jeda;if(!pulihSesi())pilihPeran();sp?.classList.add('off');
  }catch(e){
   const s=$('.spin'),t=$('#splash-teks');if(s)s.hidden=true;
   const pesan='Gagal memuat data: '+e.message+'. Muat ulang halaman.';
