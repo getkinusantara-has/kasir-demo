@@ -320,7 +320,6 @@ const SUB_STAF=[
 ];
 // Kerangka fitur Staf. Isi tiap fitur menyusul; belum ada tabel atau data yang dibuat.
 const STAF_KOSONG={
- kinerja:{ikon:'★',tag:'Evaluasi',judul:'Catatan kinerja & disiplin',desk:'Catatan penilaian kinerja dan kedisiplinan karyawan.',isi:['Riwayat pelanggaran (jenis pelanggaran ditulis sendiri)','Penilaian & evaluasi']},
  ajuan:{ikon:'✓',tag:'Alur kerja',judul:'Pengajuan & persetujuan',desk:'Pengajuan dari staf beserta keputusan persetujuannya.'}
 };
 const ITEM_GAJI=['Skema upah','Tunjangan','Potongan','Rekap periode gaji','Koreksi payroll/komisi'];
@@ -329,11 +328,69 @@ function gaji(){
  return `<section class="owner-panel"><div class="owner-icon">₿</div><span class="owner-tag">Payroll</span><h2>Penggajian & koreksi</h2><p>Pengelolaan gaji karyawan dan koreksinya.</p>
  <div class="manajemen-kosong"><b>Isi kartu ini menyusul</b><span>Yang akan dicakup: ${ITEM_GAJI.map(esc).join(', ')}. Semuanya diisi manual.</span></div></section>`;
 }
+// ===== Kinerja & disiplin: riwayat pelanggaran dan penilaian, semua diisi manual =====
+// Tabel baru (aditif): staf_pelanggaran, staf_evaluasi. Belum ada tabel karyawan, jadi nama staf diketik sendiri.
+let ubahP=null,ubahE=null;
+const siapKinerja=()=>{
+ run(`CREATE TABLE IF NOT EXISTS staf_pelanggaran(
+  pelanggaran_id INTEGER PRIMARY KEY,nama_staf TEXT NOT NULL,tanggal TEXT NOT NULL,jenis TEXT NOT NULL,keterangan TEXT,
+  dibuat TEXT NOT NULL DEFAULT(datetime('now','localtime')))`);
+ run(`CREATE TABLE IF NOT EXISTS staf_evaluasi(
+  evaluasi_id INTEGER PRIMARY KEY,nama_staf TEXT NOT NULL,periode TEXT NOT NULL,nilai INTEGER NOT NULL CHECK(nilai>=0 AND nilai<=100),catatan TEXT,
+  dibuat TEXT NOT NULL DEFAULT(datetime('now','localtime')))`);
+};
+const hariIni=()=>new Date().toLocaleDateString('sv');
+const tglPendek=s=>s?new Date(s+'T12:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}):'-';
+function kinerja(){
+ siapKinerja();
+ const P=q('SELECT * FROM staf_pelanggaran ORDER BY tanggal DESC,pelanggaran_id DESC'),E=q('SELECT * FROM staf_evaluasi ORDER BY evaluasi_id DESC');
+ const p=P.find(x=>x.pelanggaran_id===ubahP)||null,ev=E.find(x=>x.evaluasi_id===ubahE)||null;
+ if(!p)ubahP=null;if(!ev)ubahE=null;
+ const nama=[...new Set([...P,...E].map(x=>x.nama_staf))].sort((a,b)=>a.localeCompare(b,'id')),jenis=[...new Set(P.map(x=>x.jenis))].sort((a,b)=>a.localeCompare(b,'id'));
+ return `<datalist id="dl-staf">${nama.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist><datalist id="dl-jenis">${jenis.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
+ <section class="owner-panel"><div class="owner-panel-kepala"><div><h2>Riwayat pelanggaran</h2><p>Jenis pelanggaran ditulis sendiri. Jenis yang pernah dipakai muncul sebagai saran.</p></div><span class="owner-tag">Disiplin</span></div>
+ <form id="f-pel" class="manajemen-form"><div class="manajemen-form-grid">
+  <label>Nama staf<input name="nama" list="dl-staf" maxlength="60" required autocomplete="off" value="${esc(p?.nama_staf||'')}"></label>
+  <label>Tanggal<input name="tanggal" type="date" required value="${esc(p?.tanggal||hariIni())}"></label>
+  <label>Jenis pelanggaran<input name="jenis" list="dl-jenis" maxlength="80" required autocomplete="off" placeholder="Contoh: Terlambat" value="${esc(p?.jenis||'')}"></label>
+  <label>Keterangan (opsional)<input name="ket" maxlength="200" value="${esc(p?.keterangan||'')}"></label></div>
+  <div><button class="utama">${p?'Simpan perubahan':'Simpan pelanggaran'}</button>${p?' <button type="button" id="batal-pel">Batal ubah</button>':''}</div></form>
+ <div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Tanggal</th><th>Nama staf</th><th>Jenis</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${P.map(x=>`<tr><td>${tglPendek(x.tanggal)}</td><td><b>${esc(x.nama_staf)}</b></td><td>${esc(x.jenis)}</td><td>${esc(x.keterangan||'-')}</td><td><button type="button" data-ubah-pel="${x.pelanggaran_id}">Ubah</button> <button type="button" data-hapus-pel="${x.pelanggaran_id}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="5">Belum ada pelanggaran tercatat.</td></tr>'}</tbody></table></div></section>
+ <section class="owner-panel"><div class="owner-panel-kepala"><div><h2>Penilaian & evaluasi</h2><p>Nilai 0 sampai 100 per periode, diisi manual.</p></div><span class="owner-tag">Kinerja</span></div>
+ <form id="f-eval" class="manajemen-form"><div class="manajemen-form-grid">
+  <label>Nama staf<input name="nama" list="dl-staf" maxlength="60" required autocomplete="off" value="${esc(ev?.nama_staf||'')}"></label>
+  <label>Periode<input name="periode" maxlength="40" required autocomplete="off" placeholder="Contoh: Desember 2026" value="${esc(ev?.periode||'')}"></label>
+  <label>Nilai (0-100)<input name="nilai" type="number" min="0" max="100" step="1" inputmode="numeric" required value="${esc(ev?.nilai??'')}"></label>
+  <label>Catatan evaluasi (opsional)<input name="catatan" maxlength="200" value="${esc(ev?.catatan||'')}"></label></div>
+  <div><button class="utama">${ev?'Simpan perubahan':'Simpan penilaian'}</button>${ev?' <button type="button" id="batal-eval">Batal ubah</button>':''}</div></form>
+ <div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr><th>Periode</th><th>Nama staf</th><th>Nilai</th><th>Catatan</th><th>Aksi</th></tr></thead><tbody>${E.map(x=>`<tr><td>${esc(x.periode)}</td><td><b>${esc(x.nama_staf)}</b></td><td><span class="manajemen-status ${x.nilai>=75?'aman':'rendah'}">${x.nilai}</span></td><td>${esc(x.catatan||'-')}</td><td><button type="button" data-ubah-eval="${x.evaluasi_id}">Ubah</button> <button type="button" data-hapus-eval="${x.evaluasi_id}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="5">Belum ada penilaian tercatat.</td></tr>'}</tbody></table></div></section>`;
+}
+function pasangKinerja(el,render){
+ const f1=el.querySelector('#f-pel'),f2=el.querySelector('#f-eval');if(!f1||!f2)return;
+ f1.onsubmit=e=>{e.preventDefault();const f=e.currentTarget,n=f.nama.value.trim(),t=f.tanggal.value,j=f.jenis.value.trim(),k=f.ket.value.trim();
+  if(!n||!t||!j)return alert('Nama staf, tanggal, dan jenis pelanggaran wajib diisi.');
+  coba(async()=>{await tx(()=>{siapKinerja();
+   if(ubahP)run('UPDATE staf_pelanggaran SET nama_staf=?,tanggal=?,jenis=?,keterangan=? WHERE pelanggaran_id=?',[n,t,j,k||null,ubahP]);
+   else run('INSERT INTO staf_pelanggaran(nama_staf,tanggal,jenis,keterangan) VALUES(?,?,?,?)',[n,t,j,k||null])});ubahP=null;render()})};
+ f2.onsubmit=e=>{e.preventDefault();const f=e.currentTarget,n=f.nama.value.trim(),pr=f.periode.value.trim(),v=Number(f.nilai.value),c=f.catatan.value.trim();
+  if(!n||!pr)return alert('Nama staf dan periode wajib diisi.');
+  if(!Number.isInteger(v)||v<0||v>100)return alert('Nilai harus bilangan bulat 0 sampai 100.');
+  coba(async()=>{await tx(()=>{siapKinerja();
+   if(ubahE)run('UPDATE staf_evaluasi SET nama_staf=?,periode=?,nilai=?,catatan=? WHERE evaluasi_id=?',[n,pr,v,c||null,ubahE]);
+   else run('INSERT INTO staf_evaluasi(nama_staf,periode,nilai,catatan) VALUES(?,?,?,?)',[n,pr,v,c||null])});ubahE=null;render()})};
+ const b1=el.querySelector('#batal-pel');if(b1)b1.onclick=()=>{ubahP=null;render()};
+ const b2=el.querySelector('#batal-eval');if(b2)b2.onclick=()=>{ubahE=null;render()};
+ el.querySelectorAll('[data-ubah-pel]').forEach(b=>b.onclick=()=>{ubahP=+b.dataset.ubahPel;render();scrollTo(0,0)});
+ el.querySelectorAll('[data-ubah-eval]').forEach(b=>b.onclick=()=>{ubahE=+b.dataset.ubahEval;render();scrollTo(0,0)});
+ el.querySelectorAll('[data-hapus-pel]').forEach(b=>b.onclick=()=>{if(confirm('Hapus catatan pelanggaran ini?'))coba(async()=>{const id=+b.dataset.hapusPel;await tx(()=>run('DELETE FROM staf_pelanggaran WHERE pelanggaran_id=?',[id]));if(ubahP===id)ubahP=null;render()})});
+ el.querySelectorAll('[data-hapus-eval]').forEach(b=>b.onclick=()=>{if(confirm('Hapus penilaian ini?'))coba(async()=>{const id=+b.dataset.hapusEval;await tx(()=>run('DELETE FROM staf_evaluasi WHERE evaluasi_id=?',[id]));if(ubahE===id)ubahE=null;render()})});
+}
 function staf(){
  const tab=`<div class="filt" role="tablist" aria-label="Fitur Staf">${SUB_STAF.map(([k,t])=>`<button type="button" role="tab" aria-selected="${k===subStaf}" class="${k===subStaf?'on':''}" data-substaf="${k}">${esc(t)}</button>`).join('')}</div>`;
  const kop=kepala('Staf','Ruang pengelolaan karyawan, penggajian, dan kedisiplinan.');
  if(subStaf==='gaji')return `${kop}${tab}${gaji()}`;
- const f=STAF_KOSONG[subStaf]||STAF_KOSONG.kinerja;
+ if(subStaf==='kinerja')return `${kop}${tab}${kinerja()}`;
+ const f=STAF_KOSONG[subStaf]||STAF_KOSONG.ajuan;
  return `${kop}${tab}<section class="owner-panel"><div class="owner-icon">${f.ikon}</div><span class="owner-tag">${esc(f.tag)}</span><h2>${esc(f.judul)}</h2><p>${esc(f.desk)}</p>${f.isi?`<div class="manajemen-kosong"><b>Isi kartu ini menyusul</b><span>Yang akan dicakup: ${f.isi.map(esc).join(', ')}. Semuanya diisi manual.</span></div>`:KOSONG}</section>`;
 }
 function pengawasan(){
@@ -357,6 +414,7 @@ export default function view(el){
   el.querySelectorAll('[data-substaf]').forEach(b=>b.onclick=()=>{subStaf=b.dataset.substaf;render()});
   panelImporMaster(el.querySelector('.owner-konten'));
   if(bagian==='inventori')pasang(el,render);
+  if(bagian==='staf'&&subStaf==='kinerja')pasangKinerja(el,render);
  };
  render();
 }
