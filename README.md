@@ -74,7 +74,7 @@ Jangan menghapus data browser sebelum membuat backup `.sqlite` dari halaman Lapo
 ### Pembaruan t5
 - Kasir: kartu pesanan (meja, daftar item, pembayaran) punya scroll sendiri pada layar lebar, sehingga tidak ikut bergulir bersama daftar menu. Tombol Bayar selalu terlihat di bawah kartu. Posisi scroll kartu dipertahankan saat jumlah item diubah.
 
-## Trial 14 hari dan lisensi (t16)
+## Trial 14 hari dan lisensi (t16, strip di bawah header sejak t17)
 
 - Pemakaian pertama memulai masa percobaan 14 hari. Chip "Percobaan: sisa N hari" muncul di header; merah saat tersisa ≤3 hari.
 - Setelah habis, layar aktivasi menutup aplikasi. Tombol "Unduh cadangan data" tetap tersedia agar data pelanggan tidak terkunci.

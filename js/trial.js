@@ -51,9 +51,9 @@ function pasangChip(st){
  let c=$('#lic-chip');
  const tampil=(st.jenis==='trial')||(st.jenis==='lisensi'&&st.sisa<=7);
  if(!tampil){c?.remove();return}
- if(!c){c=document.createElement('button');c.id='lic-chip';c.type='button';c.onclick=async()=>{layarAktivasi(false,await status())};($('#jam')||$('header')).after(c)}
+ if(!c){c=document.createElement('button');c.id='lic-chip';c.type='button';c.onclick=async()=>{layarAktivasi(false,await status())};($('header')||document.body).after(c)}
  c.className='trial-chip'+(st.sisa<=3?' warn':'');
- c.textContent=`${st.jenis==='trial'?'Percobaan':'Lisensi'}: sisa ${st.sisa} hari`}
+ c.textContent=`${st.jenis==='trial'?'Masa percobaan':'Lisensi'}: sisa ${st.sisa} hari · ketuk untuk aktifkan`}
 function unduhCadangan(){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ekspor()]));
  a.download=`kasir-${new Date().toLocaleDateString('sv')}.sqlite`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}

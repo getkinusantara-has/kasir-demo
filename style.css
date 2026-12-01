@@ -350,5 +350,5 @@ body:not(.kasir):not(.awal) .owner-wrap{max-width:1120px;margin:22px auto 50px;d
 #lic-layar textarea{font:inherit;font-weight:400;padding:11px 12px;border:1px solid #9bb0a3;border-radius:8px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;word-break:break-all}
 .lic-dev{display:grid;gap:3px;margin:0 0 14px;padding:10px 12px;background:#f5f8f5;border:1px dashed #9bb0a3;border-radius:10px}
 .lic-dev small{color:#64736a;font-weight:700}.lic-dev code{font-size:.8rem;word-break:break-all;user-select:all}
-.trial-chip{flex:0 0 auto;min-height:36px;padding:0 12px;border:1px solid #1f4d3a;border-radius:999px;background:#eef6f0;color:#1f4d3a;font-weight:700;font-size:.78rem;cursor:pointer}
-.trial-chip.warn{background:#fdecea;border-color:#b3261e;color:#b3261e}
+.trial-chip{display:block;width:100%;min-height:36px;padding:6px 12px;border:0;border-bottom:1px solid #c9d6ce;background:#eef6f0;color:#1f4d3a;font:inherit;font-weight:700;font-size:.82rem;text-align:center;cursor:pointer}
+.trial-chip.warn{background:#fdecea;border-bottom-color:#e7b4b0;color:#b3261e}
