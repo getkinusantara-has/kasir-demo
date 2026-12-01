@@ -3,7 +3,7 @@ import {q,run,tx} from '../db.js';
 import {rp,esc,coba} from '../app.js';
 import {unduhExcel,bacaExcel,tanggalTag} from '../xlsx-kit.js';
 
-let bagian='inventori',kat='menu',sub='stok',edit=null,rsp=null;
+let bagian='inventori',kat='menu',sub='stok',edit=null,rsp=null,subStaf='data';
 const angka=n=>Number(n||0).toLocaleString('id-ID');
 const tanggal=s=>s?new Date(String(s).replace(' ','T')).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'-';
 
@@ -313,8 +313,26 @@ function pasang(el,render){
  el.querySelectorAll('[data-ke-terima]').forEach(b=>b.onclick=()=>{sub='terima';render()});
 }
 
+const SUB_STAF=[
+ ['data','Data & absensi'],
+ ['gaji','Penggajian'],
+ ['koreksi','Koreksi payroll/komisi'],
+ ['kinerja','Kinerja & disiplin'],
+ ['ajuan','Pengajuan & persetujuan']
+];
+// Kerangka fitur Staf. Isi tiap fitur menyusul; belum ada tabel atau data yang dibuat.
+const STAF_KOSONG={
+ gaji:{ikon:'₿',tag:'Payroll',judul:'Penggajian',desk:'Perhitungan dan pencatatan gaji karyawan per periode.'},
+ koreksi:{ikon:'±',tag:'Payroll',judul:'Koreksi payroll/komisi',desk:'Perbaikan gaji dan komisi yang sudah tercatat.'},
+ kinerja:{ikon:'★',tag:'Evaluasi',judul:'Catatan kinerja & disiplin',desk:'Catatan penilaian kinerja dan kedisiplinan karyawan.'},
+ ajuan:{ikon:'✓',tag:'Alur kerja',judul:'Pengajuan & persetujuan',desk:'Pengajuan dari staf beserta keputusan persetujuannya.'}
+};
 function staf(){
- return `${kepala('Staf','Ruang pengelolaan jadwal kerja dan kehadiran karyawan.')}
+ const tab=`<div class="filt" role="tablist" aria-label="Fitur Staf">${SUB_STAF.map(([k,t])=>`<button type="button" role="tab" aria-selected="${k===subStaf}" class="${k===subStaf?'on':''}" data-substaf="${k}">${esc(t)}</button>`).join('')}</div>`;
+ const f=STAF_KOSONG[subStaf];
+ if(f)return `${kepala('Staf','Ruang pengelolaan karyawan, penggajian, dan kedisiplinan.')}${tab}
+ <section class="owner-panel"><div class="owner-icon">${f.ikon}</div><span class="owner-tag">${esc(f.tag)}</span><h2>${esc(f.judul)}</h2><p>${esc(f.desk)}</p><div class="manajemen-kosong"><b>Fitur belum diisi</b><span>Halaman ini masih kerangka. Isi dan data menyusul pada tahap berikutnya.</span></div></section>`;
+ return `${kepala('Staf','Ruang pengelolaan karyawan, penggajian, dan kedisiplinan.')}${tab}
  <div class="owner-subgrid"><section class="owner-panel owner-subpanel"><div class="owner-icon">♙</div><span class="owner-tag">Data karyawan</span><h2>Daftar staf</h2><p>Data identitas dan status karyawan.</p><div class="manajemen-kosong"><b>Data staf belum tersedia</b><span>Database versi ini belum memiliki tabel karyawan. Belum ada data yang bisa ditampilkan atau diubah.</span></div></section>
  <section class="owner-panel owner-subpanel"><div class="owner-icon">◷</div><span class="owner-tag">Kehadiran</span><h2>Jadwal & absensi</h2><p>Pengaturan shift dan pencatatan kehadiran.</p><div class="manajemen-kosong"><b>Modul belum diaktifkan</b><span>Jadwal, shift, dan absensi membutuhkan struktur data staf terlebih dahulu.</span></div></section></div>
  <div class="owner-catatan"><b>Pengembangan berikutnya</b><p>Modul Staf belum menyimpan data. Fitur ini sengaja tidak dibuat seolah-olah aktif sebelum struktur data karyawan, jadwal, dan absensi disepakati.</p></div>`;
@@ -337,6 +355,7 @@ export default function view(el){
    <button type="button" role="tab" aria-selected="${bagian==='pengawasan'}" class="${bagian==='pengawasan'?'on':''}" data-bagian="pengawasan"><span>03</span>Pengawasan Kasir</button>
   </div><div class="owner-konten">${isi}</div></section>`;
   el.querySelectorAll('[data-bagian]').forEach(b=>b.onclick=()=>{bagian=b.dataset.bagian;render()});
+  el.querySelectorAll('[data-substaf]').forEach(b=>b.onclick=()=>{subStaf=b.dataset.substaf;render()});
   panelImporMaster(el.querySelector('.owner-konten'));
   if(bagian==='inventori')pasang(el,render);
  };
