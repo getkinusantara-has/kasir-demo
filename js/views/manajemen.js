@@ -322,11 +322,66 @@ const SUB_STAF=[
 const STAF_KOSONG={
  ajuan:{ikon:'✓',tag:'Alur kerja',judul:'Pengajuan & persetujuan',desk:'Pengajuan dari staf beserta keputusan persetujuannya.'}
 };
-const ITEM_GAJI=['Skema upah','Tunjangan','Potongan','Rekap periode gaji','Koreksi payroll/komisi'];
 const KOSONG='<div class="manajemen-kosong"><b>Fitur belum diisi</b><span>Halaman ini masih kerangka. Isi dan data menyusul pada tahap berikutnya.</span></div>';
+// ===== Penggajian & koreksi: satu kartu, semua diisi manual =====
+// Tabel baru (aditif): gaji_skema, gaji_komponen, gaji_rekap, gaji_koreksi. Dibuat otomatis dari definisi GAJI di bawah.
+// Kolom: [nama_kolom, label, tipe(text|select|rp|int), opsi{wajib,nol,max,opsi,list,ph}]. rp = rupiah bulat >= 0, int = bulat boleh minus.
+const GAJI=[
+ {key:'skema',tabel:'gaji_skema',pk:'skema_id',judul:'Skema upah',desk:'Aturan upah pokok. Nominal diisi manual.',
+  kol:[['nama','Nama skema','text',{wajib:1,max:60,ph:'Contoh: Barista full time'}],['jenis','Jenis upah','select',{wajib:1,opsi:['Bulanan','Harian','Per jam']}],['nominal','Nominal (Rp)','rp',{wajib:1}],['keterangan','Keterangan (opsional)','text',{max:200}]]},
+ {key:'komponen',tabel:'gaji_komponen',pk:'komponen_id',judul:'Tunjangan & potongan',desk:'Komponen yang menambah (tunjangan) atau mengurangi (potongan) gaji.',
+  kol:[['nama','Nama komponen','text',{wajib:1,max:60,ph:'Contoh: Uang makan'}],['jenis','Jenis','select',{wajib:1,opsi:['Tunjangan','Potongan']}],['nominal','Nominal (Rp)','rp',{wajib:1}],['keterangan','Keterangan (opsional)','text',{max:200}]]},
+ {key:'rekap',tabel:'gaji_rekap',pk:'rekap_id',judul:'Rekap periode gaji',desk:'Catat gaji per staf per periode. Total diterima = gaji pokok + tunjangan - potongan.',
+  kol:[['nama_staf','Nama staf','text',{wajib:1,max:60,list:'dl-staf'}],['periode','Periode','text',{wajib:1,max:40,ph:'Contoh: Desember 2026'}],['skema','Skema upah (opsional)','text',{max:60,list:'dl-skema'}],['pokok','Gaji pokok (Rp)','rp',{wajib:1}],['tunjangan','Total tunjangan (Rp)','rp',{nol:1}],['potongan','Total potongan (Rp)','rp',{nol:1}]],
+  total:['Diterima',r=>r.pokok+r.tunjangan-r.potongan]},
+ {key:'koreksi',tabel:'gaji_koreksi',pk:'koreksi_id',judul:'Koreksi payroll/komisi',desk:'Perbaikan gaji atau komisi. Jumlah boleh minus untuk pengurangan.',
+  kol:[['nama_staf','Nama staf','text',{wajib:1,max:60,list:'dl-staf'}],['periode','Periode','text',{wajib:1,max:40,ph:'Contoh: Desember 2026'}],['jenis','Jenis','select',{wajib:1,opsi:['Koreksi','Komisi']}],['jumlah','Jumlah (Rp, boleh minus)','int',{wajib:1}],['alasan','Alasan (opsional)','text',{max:200}]]}
+];
+let ubahG={};
+const RP_MAKS=1e12;
+const sqlTipe=t=>t==='rp'||t==='int'?'INTEGER':'TEXT';
+const siapGaji=()=>{siapKinerja();
+ for(const g of GAJI)run(`CREATE TABLE IF NOT EXISTS ${g.tabel}(${g.pk} INTEGER PRIMARY KEY,${g.kol.map(([k,,t,o])=>`${k} ${sqlTipe(t)}${o.wajib||o.nol?' NOT NULL':''}${t==='rp'?` CHECK(${k}>=0)`:''}`).join(',')},dibuat TEXT NOT NULL DEFAULT(datetime('now','localtime')))`)};
+const urut=(a,b)=>a.localeCompare(b,'id');
 function gaji(){
- return `<section class="owner-panel"><div class="owner-icon">₿</div><span class="owner-tag">Payroll</span><h2>Penggajian & koreksi</h2><p>Pengelolaan gaji karyawan dan koreksinya.</p>
- <div class="manajemen-kosong"><b>Isi kartu ini menyusul</b><span>Yang akan dicakup: ${ITEM_GAJI.map(esc).join(', ')}. Semuanya diisi manual.</span></div></section>`;
+ siapGaji();
+ const nama=[...new Set(['staf_pelanggaran','staf_evaluasi','gaji_rekap','gaji_koreksi'].flatMap(t=>q(`SELECT nama_staf n FROM ${t}`)).map(x=>x.n))].sort(urut);
+ const skema=q('SELECT DISTINCT nama n FROM gaji_skema ORDER BY nama').map(x=>x.n);
+ const bagian=GAJI.map((g,i)=>{
+  const D=q(`SELECT * FROM ${g.tabel} ORDER BY ${g.pk} DESC`),u=D.find(x=>x[g.pk]===ubahG[g.key])||null;if(!u)delete ubahG[g.key];
+  const isi=k=>{const v=u?u[k]:null;return v===null||v===undefined?'':v};
+  const field=([k,l,t,o])=>{
+   if(t==='select')return `<label>${esc(l)}<select name="${k}">${o.opsi.map(x=>`<option${isi(k)===x?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
+   if(t==='text')return `<label>${esc(l)}<input name="${k}" maxlength="${o.max||80}"${o.wajib?' required':''}${o.list?` list="${o.list}"`:''} autocomplete="off" placeholder="${esc(o.ph||'')}" value="${esc(isi(k))}"></label>`;
+   return `<label>${esc(l)}<input name="${k}" type="number"${t==='rp'?' min="0"':''} step="1" inputmode="numeric"${o.wajib?' required':''} placeholder="0" value="${esc(isi(k))}"></label>`};
+  const sel2=(r,c)=>{const v=r[c[0]];return c[2]==='rp'||c[2]==='int'?`<td class="angka">${rp(v)}</td>`:`<td>${esc(v||'-')}</td>`};
+  const kepala=g.kol.map(c=>`<th${c[2]==='rp'||c[2]==='int'?' class="angka"':''}>${esc(c[1].replace(/ \(.*\)$/,''))}</th>`).join('')+(g.total?`<th class="angka">${esc(g.total[0])}</th>`:'')+'<th>Aksi</th>';
+  const baris=D.map(r=>`<tr>${g.kol.map(c=>sel2(r,c)).join('')}${g.total?`<td class="angka"><b>${rp(g.total[1](r))}</b></td>`:''}<td><button type="button" data-g-ubah="${g.key}" data-id="${r[g.pk]}">Ubah</button> <button type="button" data-g-hapus="${g.key}" data-id="${r[g.pk]}">Hapus</button></td></tr>`).join('')||`<tr><td colspan="${g.kol.length+(g.total?1:0)+1}">Belum ada data.</td></tr>`;
+  return `<div${i?' style="margin-top:22px;padding-top:18px;border-top:1px solid #e7ede8"':''}><h3>${esc(g.judul)}</h3><p class="manajemen-desc">${esc(g.desk)}</p>
+  <form id="fg-${g.key}" class="manajemen-form"><div class="manajemen-form-grid">${g.kol.map(field).join('')}</div><div><button class="utama">${u?'Simpan perubahan':'Simpan'}</button>${u?` <button type="button" data-g-batal="${g.key}">Batal ubah</button>`:''}</div></form>
+  <div class="manajemen-tabel-wrap"><table class="manajemen-tabel"><thead><tr>${kepala}</tr></thead><tbody>${baris}</tbody></table></div></div>`}).join('');
+ return `<datalist id="dl-staf">${nama.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist><datalist id="dl-skema">${skema.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>
+ <section class="owner-panel"><div class="owner-panel-kepala"><div><h2>Penggajian & koreksi</h2><p>Semua data diisi manual.</p></div><span class="owner-tag">Payroll</span></div>${bagian}</section>`;
+}
+function pasangGaji(el,render){
+ for(const g of GAJI){
+  const f=el.querySelector('#fg-'+g.key);if(!f)continue;
+  f.onsubmit=e=>{e.preventDefault();const v=[];
+   try{for(const [k,l,t,o] of g.kol){const r=String(f.elements[k].value??'').trim();
+    if(t==='text'||t==='select'){if(o.wajib&&!r)throw Error(`${l} wajib diisi.`);if(t==='select'&&!o.opsi.includes(r))throw Error(`${l} tidak valid.`);v.push(r||null)}
+    else{const n=r===''?(o.nol?0:NaN):Number(r);
+     if(!Number.isInteger(n)||Math.abs(n)>RP_MAKS||(t==='rp'&&n<0))throw Error(`${l} harus bilangan bulat${t==='rp'?' 0 atau lebih':''}.`);v.push(n)}}}
+   catch(x){return alert(x.message)}
+   const id=ubahG[g.key],ks=g.kol.map(c=>c[0]);
+   coba(async()=>{await tx(()=>{siapGaji();
+    if(id)run(`UPDATE ${g.tabel} SET ${ks.map(k=>k+'=?').join(',')} WHERE ${g.pk}=?`,[...v,id]);
+    else run(`INSERT INTO ${g.tabel}(${ks.join(',')}) VALUES(${ks.map(()=>'?').join(',')})`,v)});delete ubahG[g.key];render()})};
+ }
+ const g=k=>GAJI.find(x=>x.key===k);
+ el.querySelectorAll('[data-g-batal]').forEach(b=>b.onclick=()=>{delete ubahG[b.dataset.gBatal];render()});
+ el.querySelectorAll('[data-g-ubah]').forEach(b=>b.onclick=()=>{ubahG[b.dataset.gUbah]=+b.dataset.id;render();scrollTo(0,0)});
+ el.querySelectorAll('[data-g-hapus]').forEach(b=>b.onclick=()=>{const t=g(b.dataset.gHapus),id=+b.dataset.id;if(!t||!confirm('Hapus data ini?'))return;
+  coba(async()=>{await tx(()=>run(`DELETE FROM ${t.tabel} WHERE ${t.pk}=?`,[id]));if(ubahG[t.key]===id)delete ubahG[t.key];render()})});
 }
 // ===== Kinerja & disiplin: riwayat pelanggaran dan penilaian, semua diisi manual =====
 // Tabel baru (aditif): staf_pelanggaran, staf_evaluasi. Belum ada tabel karyawan, jadi nama staf diketik sendiri.
@@ -415,6 +470,7 @@ export default function view(el){
   panelImporMaster(el.querySelector('.owner-konten'));
   if(bagian==='inventori')pasang(el,render);
   if(bagian==='staf'&&subStaf==='kinerja')pasangKinerja(el,render);
+  if(bagian==='staf'&&subStaf==='gaji')pasangGaji(el,render);
  };
  render();
 }
