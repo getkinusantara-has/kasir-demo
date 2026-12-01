@@ -320,7 +320,7 @@ const SUB_STAF=[
 ];
 // Kerangka fitur Staf. Isi tiap fitur menyusul; belum ada tabel atau data yang dibuat.
 const STAF_KOSONG={
- kinerja:{ikon:'★',tag:'Evaluasi',judul:'Catatan kinerja & disiplin',desk:'Catatan penilaian kinerja dan kedisiplinan karyawan.'},
+ kinerja:{ikon:'★',tag:'Evaluasi',judul:'Catatan kinerja & disiplin',desk:'Catatan penilaian kinerja dan kedisiplinan karyawan.',isi:['Riwayat pelanggaran (jenis pelanggaran ditulis sendiri)','Penilaian & evaluasi']},
  ajuan:{ikon:'✓',tag:'Alur kerja',judul:'Pengajuan & persetujuan',desk:'Pengajuan dari staf beserta keputusan persetujuannya.'}
 };
 const ITEM_GAJI=['Skema upah','Tunjangan','Potongan','Rekap periode gaji','Koreksi payroll/komisi'];
@@ -334,7 +334,7 @@ function staf(){
  const kop=kepala('Staf','Ruang pengelolaan karyawan, penggajian, dan kedisiplinan.');
  if(subStaf==='gaji')return `${kop}${tab}${gaji()}`;
  const f=STAF_KOSONG[subStaf]||STAF_KOSONG.kinerja;
- return `${kop}${tab}<section class="owner-panel"><div class="owner-icon">${f.ikon}</div><span class="owner-tag">${esc(f.tag)}</span><h2>${esc(f.judul)}</h2><p>${esc(f.desk)}</p>${KOSONG}</section>`;
+ return `${kop}${tab}<section class="owner-panel"><div class="owner-icon">${f.ikon}</div><span class="owner-tag">${esc(f.tag)}</span><h2>${esc(f.judul)}</h2><p>${esc(f.desk)}</p>${f.isi?`<div class="manajemen-kosong"><b>Isi kartu ini menyusul</b><span>Yang akan dicakup: ${f.isi.map(esc).join(', ')}. Semuanya diisi manual.</span></div>`:KOSONG}</section>`;
 }
 function pengawasan(){
  const ringkas=q(`SELECT COUNT(*) total,SUM(CASE WHEN status='LUNAS' THEN 1 ELSE 0 END) lunas,SUM(CASE WHEN status<>'LUNAS' THEN 1 ELSE 0 END) nonlunas FROM transaksi`)[0];
