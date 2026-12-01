@@ -1,6 +1,7 @@
 import {init} from './db.js';
 import {mintaAkses} from './lock.js';
 import {penggunaBoleh} from './auth.js';
+import {gerbangLisensi} from './trial.js';
 export const rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
 export const esc=s=>String(s??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
 export const coba=async fn=>{try{await fn()}catch(e){alert(e.message)}};
@@ -127,7 +128,7 @@ addEventListener('hashchange',()=>{if(peran==='kasir')coba(buka)});
  try{
   const jeda=new Promise(r=>setTimeout(r,600));
   await init();navigator.storage?.persist?.();
-  await jeda;if(!pulihSesi())pilihPeran();sp?.classList.add('off');
+  await jeda;await gerbangLisensi();if(!pulihSesi())pilihPeran();sp?.classList.add('off');
  }catch(e){
   const s=$('.spin'),t=$('#splash-teks');if(s)s.hidden=true;
   const pesan='Gagal memuat data: '+e.message+'. Muat ulang halaman.';

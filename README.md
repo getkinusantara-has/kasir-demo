@@ -73,3 +73,13 @@ Jangan menghapus data browser sebelum membuat backup `.sqlite` dari halaman Lapo
 
 ### Pembaruan t5
 - Kasir: kartu pesanan (meja, daftar item, pembayaran) punya scroll sendiri pada layar lebar, sehingga tidak ikut bergulir bersama daftar menu. Tombol Bayar selalu terlihat di bawah kartu. Posisi scroll kartu dipertahankan saat jumlah item diubah.
+
+## Trial 14 hari dan lisensi (t16)
+
+- Pemakaian pertama memulai masa percobaan 14 hari. Chip "Percobaan: sisa N hari" muncul di header; merah saat tersisa ≤3 hari.
+- Setelah habis, layar aktivasi menutup aplikasi. Tombol "Unduh cadangan data" tetap tersedia agar data pelanggan tidak terkunci.
+- Aktivasi memakai kode lisensi `KIN1.…` yang ditandatangani ECDSA P-256 dan diverifikasi offline dengan `js/license-pub.js`.
+- Terbitkan kode di komputer Anda: `node tools/lisensi.mjs buat "Nama Usaha" --hari 30` (atau `--selamanya`, atau `--dev DEV-xxxx` untuk mengunci ke satu perangkat). Kode perangkat tampil di layar aktivasi.
+- Pertama kali: `node tools/lisensi.mjs init`. Kunci privat disimpan di `~/.kin-lisensi/private.jwk`. Jangan masukkan ke repo dan jangan hilangkan. Kunci baru membuat semua lisensi lama tidak berlaku.
+- Jam perangkat yang dimundurkan tidak memperpanjang trial. Data trial terpisah dari database kasir.
+- Batasan: tanpa server, menghapus data browser atau memakai browser lain memulai trial baru. Untuk pembatasan ketat dibutuhkan server aktivasi.
