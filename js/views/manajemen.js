@@ -3,7 +3,7 @@ import {q,run,tx} from '../db.js';
 import {rp,esc,coba} from '../app.js';
 import {unduhExcel,bacaExcel,tanggalTag} from '../xlsx-kit.js';
 
-let bagian='inventori',kat='menu',sub='stok',edit=null,rsp=null,subStaf='gaji',subGaji='skema';
+let bagian='inventori',kat='menu',sub='stok',edit=null,rsp=null,subStaf='gaji';
 const angka=n=>Number(n||0).toLocaleString('id-ID');
 const tanggal=s=>s?new Date(String(s).replace(' ','T')).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'-';
 
@@ -323,17 +323,11 @@ const STAF_KOSONG={
  kinerja:{ikon:'★',tag:'Evaluasi',judul:'Catatan kinerja & disiplin',desk:'Catatan penilaian kinerja dan kedisiplinan karyawan.'},
  ajuan:{ikon:'✓',tag:'Alur kerja',judul:'Pengajuan & persetujuan',desk:'Pengajuan dari staf beserta keputusan persetujuannya.'}
 };
-const SUB_GAJI=[
- ['skema','Skema upah',{ikon:'⚙',tag:'Pengaturan',desk:'Aturan upah pokok dan dasar perhitungan gaji karyawan.'}],
- ['tunjangan','Tunjangan & potongan',{ikon:'⊕',tag:'Komponen gaji',desk:'Tunjangan yang menambah dan potongan yang mengurangi gaji.'}],
- ['rekap','Rekap periode gaji',{ikon:'▤',tag:'Laporan',desk:'Ringkasan gaji karyawan per periode penggajian.'}],
- ['koreksi','Koreksi payroll/komisi',{ikon:'±',tag:'Koreksi',desk:'Perbaikan gaji dan komisi yang sudah tercatat.'}]
-];
+const ITEM_GAJI=['Skema upah','Tunjangan','Potongan','Rekap periode gaji','Koreksi payroll/komisi'];
 const KOSONG='<div class="manajemen-kosong"><b>Fitur belum diisi</b><span>Halaman ini masih kerangka. Isi dan data menyusul pada tahap berikutnya.</span></div>';
 function gaji(){
- const tab=`<div class="filt" role="tablist" aria-label="Fitur Penggajian">${SUB_GAJI.map(([k,t])=>`<button type="button" role="tab" aria-selected="${k===subGaji}" class="${k===subGaji?'on':''}" data-subgaji="${k}">${esc(t)}</button>`).join('')}</div>`;
- const [,judul,f]=SUB_GAJI.find(x=>x[0]===subGaji)||SUB_GAJI[0];
- return `${tab}<section class="owner-panel"><div class="owner-icon">${f.ikon}</div><span class="owner-tag">${esc(f.tag)}</span><h2>${esc(judul)}</h2><p>${esc(f.desk)}</p>${KOSONG}</section>`;
+ return `<section class="owner-panel"><div class="owner-icon">₿</div><span class="owner-tag">Payroll</span><h2>Penggajian & koreksi</h2><p>Pengelolaan gaji karyawan dan koreksinya.</p>
+ <div class="manajemen-kosong"><b>Isi kartu ini menyusul</b><span>Yang akan dicakup: ${ITEM_GAJI.map(esc).join(', ')}. Semuanya diisi manual.</span></div></section>`;
 }
 function staf(){
  const tab=`<div class="filt" role="tablist" aria-label="Fitur Staf">${SUB_STAF.map(([k,t])=>`<button type="button" role="tab" aria-selected="${k===subStaf}" class="${k===subStaf?'on':''}" data-substaf="${k}">${esc(t)}</button>`).join('')}</div>`;
@@ -360,7 +354,6 @@ export default function view(el){
    <button type="button" role="tab" aria-selected="${bagian==='pengawasan'}" class="${bagian==='pengawasan'?'on':''}" data-bagian="pengawasan"><span>03</span>Pengawasan Kasir</button>
   </div><div class="owner-konten">${isi}</div></section>`;
   el.querySelectorAll('[data-bagian]').forEach(b=>b.onclick=()=>{bagian=b.dataset.bagian;render()});
-  el.querySelectorAll('[data-subgaji]').forEach(b=>b.onclick=()=>{subGaji=b.dataset.subgaji;render()});
   el.querySelectorAll('[data-substaf]').forEach(b=>b.onclick=()=>{subStaf=b.dataset.substaf;render()});
   panelImporMaster(el.querySelector('.owner-konten'));
   if(bagian==='inventori')pasang(el,render);
